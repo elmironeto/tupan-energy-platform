@@ -1,0 +1,34 @@
+app:
+  name: tupan-energy-platform
+  version: "0.1.0"
+  default_timezone: "UTC"
+  source_reference_timezone: "America/Sao_Paulo"
+
+storage:
+  provider: "s3_compatible"
+  parquet_compression: "snappy"
+  partition_scheme:
+    bronze: "source={source}/dataset={dataset}/ingestion_date={ingestion_date}/run_id={run_id}"
+    silver: "dataset={dataset}/year={year}/month={month}"
+    gold: "model={model}/year={year}"
+
+compute:
+  duckdb:
+    memory_limit: "2GB"
+    threads: 2
+    temp_directory: "data/.duckdb_tmp"
+
+cloud_adapters:
+  databricks_free:
+    mode: "optional_mirror"
+    target_layers: ["silver", "gold"]
+    max_files_per_batch: 25
+    enforce_synthetic_namespace: true
+
+ingestion:
+  default_timeout_seconds: 30
+  max_retries: 4
+  backoff_base_seconds: 2.0
+  backoff_max_seconds: 60.0
+  allow_synthetic_fallback: true
+  require_explicit_synthetic_flag: true

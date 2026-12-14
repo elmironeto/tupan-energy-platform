@@ -1,0 +1,49 @@
+# Ambiente e segredos
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
+build/
+*.egg-info/
+
+# Dados locais (preservar apenas amostras selecionadas em data/samples/)
+data/*
+!data/samples/
+!data/samples/.gitkeep
+data/bronze/
+data/silver/
+data/gold/
+
+# Backups e logs locais
+backups/
+logs/
+*.log
+*.duckdb
+*.duckdb.wal
+
+# dbt (fases futuras)
+dbt/target/
+dbt/dbt_packages/
+dbt/logs/
+dbt/profiles.yml
+
+# IDEs e SO
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

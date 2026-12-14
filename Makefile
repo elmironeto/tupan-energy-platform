@@ -1,0 +1,62 @@
+SHELL := /usr/bin/env bash
+.DEFAULT_GOAL := help
+
+PYTHON ?= .venv/bin/python
+PYTEST ?= .venv/bin/pytest
+RUFF ?= .venv/bin/ruff
+MYPY ?= .venv/bin/mypy
+
+.PHONY: help bootstrap validate-compose up-core down logs health backup restore \
+        install-dev install-databricks test test-unit test-integration lint typecheck
+
+help: ## Exibe os comandos disponíveis
+	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | \
+		awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-20s\033[0m %s\n", $$1, $$2}'
+
+bootstrap: ## Valida pré-requisitos, ajusta permissões e prepara diretórios/.env
+	@./scripts/bootstrap.sh
+
+install-dev: ## Cria venv Python 3.11 e instala o pacote tupan + dependências dev
+	@python3.11 -m venv .venv
+	@.venv/bin/pip install --upgrade pip==24.2
+	@.venv/bin/pip install -e ".[dev]"
+
+install-databricks: ## Instala também o extra opcional databricks-sdk (ADR-002)
+	@.venv/bin/pip install -e ".[dev,databricks]"
+
+validate-compose: ## Valida a sintaxe e variáveis do docker-compose.yml
+	@docker compose --profile core config --quiet
+	@echo "[OK] docker-compose.yml válido para o perfil core."
+
+up-core: ## Inicia o perfil CORE (PostgreSQL + MinIO + provisionamento de buckets)
+	@./scripts/up.sh core
+
+down: ## Para todos os containers ativos preservando volumes
+	@./scripts/down.sh
+
+logs: ## Acompanha logs do perfil CORE
+	@docker compose --profile core logs -f --tail=100
+
+health: ## Verifica saúde dos containers, PostgreSQL e MinIO
+	@./scripts/healthcheck.sh
+
+backup: ## Executa backup consistente do PostgreSQL e buckets MinIO
+	@./scripts/backup.sh
+
+restore: ## Restaura backup (uso: make restore BACKUP_DIR=backups/YYYYMMDD_HHMMSS)
+	@./scripts/restore.sh "$(BACKUP_DIR)"
+
+test-unit: ## Executa testes unitários (sem dependência Docker)
+	@$(PYTEST) -m unit -v
+
+test-integration: ## Executa testes de integração (requer perfil core ativo)
+	@$(PYTEST) -m integration -v
+
+test: ## Executa toda a suíte pytest com relatório de cobertura
+	@$(PYTEST) --cov=tupan --cov-report=term-missing -v
+
+lint: ## Executa análise estática com Ruff
+	@$(RUFF) check src tests
+
+typecheck: ## Executa verificação estática de tipos com Mypy
+	@$(MYPY) src
