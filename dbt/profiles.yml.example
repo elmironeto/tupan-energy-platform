@@ -11,7 +11,7 @@ tupan:
       type: duckdb
       path: "{{ env_var('TUPAN_DUCKDB_PATH', 'data/tupan_analytics.duckdb') }}"
       schema: main
-      threads: 2
+      threads: 1
       extensions:
         - httpfs
         - parquet

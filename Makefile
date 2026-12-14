@@ -7,13 +7,14 @@ RUFF ?= .venv/bin/ruff
 MYPY ?= .venv/bin/mypy
 INGEST ?= .venv/bin/tupan-ingest
 TRANSFORM ?= .venv/bin/tupan-transform
-DBT ?= .venv/bin/dbt
+DBT ?= .venv/bin/dbt\nDBT_DBX ?= .venv-databricks/bin/dbt
+DBT_DBX ?= .venv-databricks/bin/dbt
 DATA_MODE ?= real
 
 .PHONY: help bootstrap validate-compose up-core down logs health backup restore \
         install-dev install-databricks test test-unit test-quality test-integration \
         lint typecheck ingest-synthetic-smoke transform-silver dbt-build-local \
-        export-gold phase3-e2e
+        dbt-build-databricks export-gold phase3-e2e
 
 help: ## Exibe os comandos disponíveis
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | \
@@ -66,6 +67,16 @@ dbt-build-local: ## Executa dbt build (staging->intermediate->marts + testes) no
 		mkdir -p data/.duckdb_tmp && \
 		if [ ! -f dbt/profiles.yml ]; then cp dbt/profiles.yml.example dbt/profiles.yml; fi && \
 		$(DBT) build --project-dir dbt --profiles-dir dbt --target local_duckdb \
+			--vars '{"tupan_data_mode": "$(DATA_MODE)"}'
+
+sync-databricks: ## Sincroniza recorte Silver (MinIO) -> Unity Catalog (SLICE_YM=2024-01)
+	@set -a && source .env && set +a && \
+		$(TRANSFORM) databricks-sync --mode $(DATA_MODE) $(if $(SLICE_YM),--year-month $(SLICE_YM),)
+
+dbt-build-databricks: ## Executa dbt build no alvo databricks_free (.venv-databricks)
+	@set -a && source .env && set +a && \
+		if [ ! -f dbt/profiles.yml ]; then cp dbt/profiles.yml.example dbt/profiles.yml; fi && \
+		$(DBT_DBX) build --project-dir dbt --profiles-dir dbt --target databricks_free \
 			--vars '{"tupan_data_mode": "$(DATA_MODE)"}'
 
 export-gold: ## Exporta marts Gold do DuckDB para tupan-gold no MinIO e registra lineage

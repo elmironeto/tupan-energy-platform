@@ -1,183 +1,150 @@
-"""Testes unitários para o adaptador de sincronização Databricks Unity Catalog Volume."""
+"""Testes unitários para o subcomando databricks-sync (recorte Silver -> Unity Catalog)."""
 
 from __future__ import annotations
 
-import hashlib
-from typing import Any, BinaryIO
+from collections.abc import Iterator
+from contextlib import contextmanager
+from typing import Any
 from uuid import UUID, uuid4
 
+import duckdb
 import pytest
 
 from tupan.common.config import Settings
-from tupan.processing.databricks_sync import DatabricksVolumeSync
-
-
-class _FakeStorage:
-    def __init__(self, objects: dict[str, bytes]) -> None:
-        self._objects = objects
-
-    def get_bytes(self, *, bucket: str, key: str) -> bytes:
-        del bucket
-        if key not in self._objects:
-            raise KeyError(f"Objeto não encontrado: {key}")
-        return self._objects[key]
+from tupan.processing.databricks_sync import build_slice_sql, sync_silver_to_databricks
 
 
 class _FakeDB:
     def __init__(self) -> None:
-        self.started: list[dict[str, Any]] = []
-        self.finished: list[dict[str, Any]] = []
+        self.runs: dict[UUID, dict[str, Any]] = {}
+        self.lineage: list[dict[str, Any]] = []
 
     def start_pipeline_run(self, **kwargs: Any) -> UUID:
-        self.started.append(kwargs)
+        run_id = uuid4()
+        self.runs[run_id] = {"status": "running", **kwargs}
+        return run_id
+
+    def finish_pipeline_run(self, *, run_id: UUID, **kwargs: Any) -> None:
+        self.runs[run_id].update(kwargs)
+
+    def record_data_lineage(self, **kwargs: Any) -> UUID:
+        self.lineage.append(kwargs)
         return uuid4()
 
-    def finish_pipeline_run(self, **kwargs: Any) -> None:
-        self.finished.append(kwargs)
+
+class _FakeDuckClient:
+    @contextmanager
+    def connect(self, *, read_only: bool = False) -> Iterator[duckdb.DuckDBPyConnection]:
+        del read_only
+        conn = duckdb.connect(":memory:")
+        try:
+            yield conn
+        finally:
+            conn.close()
 
 
 class _FakeFilesAPI:
-    def __init__(self, fail_on: set[str] | None = None) -> None:
-        self.uploads: dict[str, bytes] = {}
-        self._fail_on = fail_on or set()
+    def __init__(self) -> None:
+        self.uploads: list[tuple[str, int, bool]] = []
 
-    def upload(self, file_path: str, contents: BinaryIO, *, overwrite: bool = False) -> None:
-        del overwrite
-        if file_path in self._fail_on:
-            raise OSError("Erro simulado na Files API")
-        self.uploads[file_path] = contents.read()
+    def upload(self, file_path: str, contents: Any, *, overwrite: bool = False) -> None:
+        payload = contents.read()
+        self.uploads.append((file_path, len(payload), overwrite))
+
+
+class _FakeStatementAPI:
+    def __init__(self) -> None:
+        self.statements: list[str] = []
+
+    def execute_statement(
+        self,
+        *,
+        warehouse_id: str,
+        statement: str,
+        wait_timeout: str = "50s",
+    ) -> Any:
+        del warehouse_id, wait_timeout
+        self.statements.append(statement)
+        status = type("Status", (), {"state": "SUCCEEDED", "error": None})()
+        return type("Response", (), {"status": status})()
 
 
 class _FakeWorkspaceClient:
-    def __init__(self, fail_on: set[str] | None = None) -> None:
-        self._files = _FakeFilesAPI(fail_on=fail_on)
-
-    @property
-    def files(self) -> _FakeFilesAPI:
-        return self._files
-
-
-def _make_databricks_settings(
-    monkeypatch: pytest.MonkeyPatch,
-    *,
-    enabled: bool = True,
-) -> Settings:
-    monkeypatch.setenv("POSTGRES_USER", "tupan_test")
-    monkeypatch.setenv("POSTGRES_PASSWORD", "test_pg_secret")
-    monkeypatch.setenv("MINIO_APP_ACCESS_KEY", "test_minio_key")
-    monkeypatch.setenv("MINIO_APP_SECRET_KEY", "test_minio_secret")
-    monkeypatch.setenv("DATABRICKS_ENABLED", "true" if enabled else "false")
-    if enabled:
-        monkeypatch.setenv("DATABRICKS_HOST", "https://dbc-example.cloud.databricks.com")
-        monkeypatch.setenv("DATABRICKS_TOKEN", "dapi_test_token_value")
-        monkeypatch.setenv("DATABRICKS_HTTP_PATH", "/sql/1.0/warehouses/test123")
-        monkeypatch.setenv("DATABRICKS_CATALOG", "tupan")
-        monkeypatch.setenv("DATABRICKS_VOLUME_BRONZE", "landing")
-    return Settings(_env_file=None)
+    def __init__(self) -> None:
+        self.files = _FakeFilesAPI()
+        self.statement_execution = _FakeStatementAPI()
 
 
 @pytest.mark.unit
-def test_sync_separates_real_and_synthetic_namespaces(
+def test_build_slice_sql_filters_temporal_datasets() -> None:
+    ons_sql = build_slice_sql(
+        silver_bucket="tupan-silver",
+        data_mode="real",
+        dataset_name="ons_geracao_usina",
+        year_month="2024-01",
+    )
+    assert "event_ts_utc" in ons_sql
+    assert "2024-01" in ons_sql
+
+    aneel_sql = build_slice_sql(
+        silver_bucket="tupan-silver",
+        data_mode="real",
+        dataset_name="aneel_siga",
+        year_month="2024-01",
+    )
+    assert "WHERE" not in aneel_sql
+
+
+@pytest.mark.unit
+def test_sync_silver_to_databricks_uploads_and_creates_delta_tables(
+    isolated_settings: Settings,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    settings = _make_databricks_settings(monkeypatch, enabled=True)
-    payload = b"PAR1-fake-parquet-bytes"
-    key = "source=ons/dataset=geracao_usina/ingestion_date=2026-12-08/part-000.parquet"
-    storage = _FakeStorage({key: payload})
+    monkeypatch.setenv("DATABRICKS_HTTP_PATH", "/sql/1.0/warehouses/abc123warehouse")
+    monkeypatch.setenv("DATABRICKS_CATALOG", "tupan")
+    monkeypatch.setenv("DATABRICKS_SCHEMA_SILVER", "silver")
+
+    # Substitui build_slice_sql para gerar dados em memória sem exigir MinIO
+    import tupan.processing.databricks_sync as mod
+
+    monkeypatch.setattr(
+        mod,
+        "build_slice_sql",
+        lambda **kwargs: f"SELECT '{kwargs['dataset_name']}' AS ds, 1 AS val",
+    )
+
     db = _FakeDB()
     ws = _FakeWorkspaceClient()
-
-    sync = DatabricksVolumeSync(
-        settings=settings,
-        storage=storage,  # type: ignore[arg-type]
+    run_id, results = sync_silver_to_databricks(
+        settings=isolated_settings,
         db=db,  # type: ignore[arg-type]
+        data_mode="real",
+        year_month="2024-01",
+        datasets=["ons_geracao_usina", "aneel_siga"],
+        analytics_client=_FakeDuckClient(),  # type: ignore[arg-type]
         workspace_client=ws,
     )
 
-    _, results = sync.sync_objects(
-        source_name="ons",
-        dataset_name="geracao_usina",
-        object_keys=[key],
-        is_synthetic=True,
+    assert run_id is not None
+    assert len(results) == 2
+    assert len(ws.files.uploads) == 2
+    assert ws.files.uploads[0][0] == (
+        "/Volumes/tupan/silver/staging_uploads/real/ons_geracao_usina.parquet"
     )
-
-    expected_path = f"/Volumes/tupan/bronze/landing/synthetic/{key}"
-    assert len(results) == 1
-    assert results[0].target_volume_path == expected_path
-    assert results[0].checksum_sha256 == hashlib.sha256(payload).hexdigest()
-    assert results[0].is_synthetic is True
-    assert ws.files.uploads[expected_path] == payload
-    assert db.finished[-1]["status"] == "succeeded"
+    stmts = ws.statement_execution.statements
+    assert any("CREATE VOLUME IF NOT EXISTS `tupan`.`silver`.`staging_uploads`" in s for s in stmts)
+    assert any("CREATE OR REPLACE TABLE `tupan`.`silver`.`ons_geracao_usina`" in s for s in stmts)
+    assert len(db.lineage) == 2
+    assert db.runs[run_id]["status"] == "succeeded"
 
 
 @pytest.mark.unit
-def test_sync_blocks_when_adapter_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
-    settings = _make_databricks_settings(monkeypatch, enabled=False)
-    sync = DatabricksVolumeSync(
-        settings=settings,
-        storage=_FakeStorage({}),  # type: ignore[arg-type]
-        db=_FakeDB(),  # type: ignore[arg-type]
-        workspace_client=_FakeWorkspaceClient(),
-    )
-
-    with pytest.raises(RuntimeError, match="DATABRICKS_ENABLED"):
-        sync.sync_objects(
-            source_name="ons",
-            dataset_name="geracao_usina",
-            object_keys=["sample.parquet"],
-        )
-
-
-@pytest.mark.unit
-def test_sync_rejects_oversized_batch_and_path_traversal(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    settings = _make_databricks_settings(monkeypatch, enabled=True)
-    sync = DatabricksVolumeSync(
-        settings=settings,
-        storage=_FakeStorage({}),  # type: ignore[arg-type]
-        db=_FakeDB(),  # type: ignore[arg-type]
-        workspace_client=_FakeWorkspaceClient(),
-    )
-
-    with pytest.raises(ValueError, match="limite seguro"):
-        sync.sync_objects(
-            source_name="inmet",
-            dataset_name="estacoes",
-            object_keys=[f"f{i}.parquet" for i in range(5)],
-            max_files_per_batch=3,
-        )
-
-    with pytest.raises(ValueError, match="path traversal"):
-        sync.build_target_volume_path(source_key="../escape.parquet", is_synthetic=False)
-
-
-@pytest.mark.unit
-def test_sync_records_partial_success_when_one_file_fails(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    settings = _make_databricks_settings(monkeypatch, enabled=True)
-    k1 = "source=ons/ok.parquet"
-    k2 = "source=ons/fail.parquet"
-    storage = _FakeStorage({k1: b"ok", k2: b"fail"})
+def test_sync_silver_rejects_invalid_year_month(isolated_settings: Settings) -> None:
     db = _FakeDB()
-    ws = _FakeWorkspaceClient(fail_on={f"/Volumes/tupan/bronze/landing/real/{k2}"})
-
-    sync = DatabricksVolumeSync(
-        settings=settings,
-        storage=storage,  # type: ignore[arg-type]
-        db=db,  # type: ignore[arg-type]
-        workspace_client=ws,
-    )
-
-    _, results = sync.sync_objects(
-        source_name="ons",
-        dataset_name="geracao_usina",
-        object_keys=[k1, k2],
-        is_synthetic=False,
-    )
-
-    assert len(results) == 1
-    assert db.finished[-1]["status"] == "partial_success"
-    assert db.finished[-1]["records_written"] == 1
-    assert db.finished[-1]["records_rejected"] == 1
+    with pytest.raises(ValueError, match="Recorte temporal inválido"):
+        sync_silver_to_databricks(
+            settings=isolated_settings,
+            db=db,  # type: ignore[arg-type]
+            year_month="2024-13",
+            dry_run=True,
+        )
