@@ -1,33 +1,63 @@
 # =============================================================================
-# Registro de fontes públicas do TUPAN.
-# Regra de governança: Não inventar endpoints, schemas ou frequências.
-# Detalhes técnicos de acesso serão investigados e validados na Fase 2.
+# Registro verificado de fontes públicas do TUPAN (Fase 2).
+# Endpoints, formatos, encodings e frequências validados nos portais oficiais.
 # =============================================================================
 
 sources:
   ons:
     display_name: "Operador Nacional do Sistema Elétrico (ONS)"
     portal_url: "https://dados.ons.org.br/"
-    connector_status: "planned_phase_2"
+    ckan_api_base: "https://dados.ons.org.br/api/3/action"
+    s3_opendata_base: "https://ons-aws-prod-opendata.s3.amazonaws.com/dataset"
+    connector_status: "implemented_phase_2"
     datasets:
       geracao_usina:
+        ckan_package_id: "geracao-usina-2"
         reference_url: "https://dados.ons.org.br/dataset/geracao-usina-2"
-        access_method: "pending_investigation"
-      fator_capacidade_eolica_solar:
-        reference_url: "https://dados.ons.org.br/dataset/fator-capacidade-geracao-eolica-solar"
-        access_method: "pending_investigation"
+        s3_prefix: "geracao_usina_2_ho"
+        monthly_filename_template: "GERACAO_USINA-2_{year}_{month}.parquet"
+        yearly_filename_template: "GERACAO_USINA-2_{year}.parquet"
+        yearly_cutoff_year: 2021
+        preferred_format: "parquet"
+        csv_delimiter: ";"
+        encoding: "utf-8"
+        source_timezone: "America/Sao_Paulo"
+        granularity: "hourly"
+        schema_version: "ons_geracao_usina_v2"
+      fator_capacidade:
+        ckan_package_id: "fator-capacidade-2"
+        reference_url: "https://dados.ons.org.br/dataset/fator-capacidade-2"
+        s3_prefix: "fator_capacidade_2_di"
+        monthly_filename_template: "FATOR_CAPACIDADE-2_{year}_{month}.parquet"
+        yearly_filename_template: "FATOR_CAPACIDADE_{year}.parquet"
+        yearly_cutoff_year: 2023
+        preferred_format: "parquet"
+        csv_delimiter: ";"
+        encoding: "utf-8"
+        source_timezone: "America/Sao_Paulo"
+        granularity: "hourly"
+        update_schedule: "daily_12h_19h_brt"
+        schema_version: "ons_fator_capacidade_v2"
     http:
       timeout_seconds: 45
       max_retries: 4
 
   aneel_siga:
     display_name: "ANEEL — Sistema de Informações de Geração (SIGA)"
-    portal_url: "https://dadosabertos.aneel.gov.br/pt_BR/dataset/siga-sistema-de-informacoes-de-geracao-da-aneel"
-    connector_status: "planned_phase_2"
+    portal_url: "https://dadosabertos.aneel.gov.br/dataset/siga-sistema-de-informacoes-de-geracao-da-aneel"
+    ckan_api_base: "https://dadosabertos.aneel.gov.br/api/3/action"
+    connector_status: "implemented_phase_2"
     datasets:
       siga_empreendimentos:
-        reference_url: "https://dadosabertos.aneel.gov.br/pt_BR/dataset/siga-sistema-de-informacoes-de-geracao-da-aneel"
-        access_method: "pending_investigation"
+        ckan_package_id: "siga-sistema-de-informacoes-de-geracao-da-aneel"
+        resource_name: "siga-empreendimentos-geracao.csv"
+        fallback_csv_url: "https://dadosabertos.aneel.gov.br/dataset/6d90b77c-c5f5-4d81-bdec-7bc619494bb9/resource/11ec447d-698d-4ab8-977f-b424d5deee6a/download/siga-empreendimentos-geracao.csv"
+        format: "csv"
+        csv_delimiter: ";"
+        encoding_candidates: ["utf-8-sig", "latin-1"]
+        granularity: "snapshot_plant_registry"
+        update_schedule: "monthly_and_daily"
+        schema_version: "aneel_siga_v1_1"
     http:
       timeout_seconds: 60
       max_retries: 4
@@ -35,13 +65,19 @@ sources:
   inmet:
     display_name: "Instituto Nacional de Meteorologia (INMET)"
     portal_url: "https://portal.inmet.gov.br/dadoshistoricos"
-    connector_status: "planned_phase_2"
+    connector_status: "implemented_phase_2"
     datasets:
       dados_historicos_estacoes:
-        reference_url: "https://portal.inmet.gov.br/dadoshistoricos"
-        access_method: "pending_investigation"
+        zip_url_template: "https://portal.inmet.gov.br/uploads/dadoshistoricos/{year}.zip"
+        format: "zip"
+        inner_csv_delimiter: ";"
+        inner_csv_encoding: "latin-1"
+        metadata_header_lines: 8
+        source_timezone: "UTC"
+        granularity: "hourly_per_station"
+        schema_version: "inmet_bdmep_zip_v1"
     http:
-      timeout_seconds: 60
+      timeout_seconds: 90
       max_retries: 4
 
   era5_copernicus:

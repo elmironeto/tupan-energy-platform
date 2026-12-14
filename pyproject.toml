@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tupan"
-version = "0.1.0"
+version = "0.2.0"
 description = "TUPAN — Energy Intelligence Platform: Local-first Data Engineering platform for Brazilian power generation and environmental analytics."
 readme = "README.md"
 requires-python = ">=3.11,<3.12"
@@ -12,12 +12,17 @@ license = { text = "MIT" }
 dependencies = [
     "boto3==1.35.49",
     "botocore==1.35.49",
+    "httpx==0.27.2",
     "psycopg[binary,pool]==3.2.3",
+    "pyarrow==17.0.0",
     "pydantic==2.9.2",
     "pydantic-settings==2.6.1",
     "PyYAML==6.0.2",
     "python-dotenv==1.0.1",
 ]
+
+[project.scripts]
+tupan-ingest = "tupan.ingestion.cli:main"
 
 [project.optional-dependencies]
 dev = [
@@ -66,5 +71,5 @@ disallow_untyped_defs = true
 mypy_path = "src"
 
 [[tool.mypy.overrides]]
-module = ["boto3.*", "botocore.*", "databricks.*"]
+module = ["boto3.*", "botocore.*", "databricks.*", "pyarrow.*"]
 ignore_missing_imports = true
