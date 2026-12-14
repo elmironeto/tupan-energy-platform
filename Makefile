@@ -1,4 +1,4 @@
-SHELL := /usr/bin/env bash
+SHELL := /bin/bash
 .DEFAULT_GOAL := help
 
 PYTHON ?= .venv/bin/python
@@ -6,10 +6,14 @@ PYTEST ?= .venv/bin/pytest
 RUFF ?= .venv/bin/ruff
 MYPY ?= .venv/bin/mypy
 INGEST ?= .venv/bin/tupan-ingest
+TRANSFORM ?= .venv/bin/tupan-transform
+DBT ?= .venv/bin/dbt
+DATA_MODE ?= real
 
 .PHONY: help bootstrap validate-compose up-core down logs health backup restore \
-        install-dev install-databricks test test-unit test-integration lint typecheck \
-        ingest-synthetic-smoke
+        install-dev install-databricks test test-unit test-quality test-integration \
+        lint typecheck ingest-synthetic-smoke transform-silver dbt-build-local \
+        export-gold phase3-e2e
 
 help: ## Exibe os comandos disponíveis
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | \
@@ -23,7 +27,7 @@ install-dev: ## Cria venv Python 3.11 e instala o pacote tupan + dependências d
 	@.venv/bin/pip install --upgrade pip==24.2
 	@.venv/bin/pip install -e ".[dev]"
 
-install-databricks: ## Instala também o extra opcional databricks-sdk (ADR-002)
+install-databricks: ## Instala também extras opcionais Databricks (SDK + dbt-databricks)
 	@.venv/bin/pip install -e ".[dev,databricks]"
 
 validate-compose: ## Valida a sintaxe e variáveis do docker-compose.yml
@@ -54,8 +58,30 @@ ingest-synthetic-smoke: ## Executa smoke test dos 3 conectores em modo sintétic
 	@$(INGEST) --source aneel --partition 2026-12-01 --synthetic --force
 	@$(INGEST) --source inmet --partition 2026 --synthetic --force
 
+transform-silver: ## Transforma Bronze -> Silver Parquet (DATA_MODE=real ou synthetic)
+	@$(TRANSFORM) silver --mode $(DATA_MODE)
+
+dbt-build-local: ## Executa dbt build (staging->intermediate->marts + testes) no DuckDB local
+	@set -a && source .env && set +a && \
+		mkdir -p data/.duckdb_tmp && \
+		if [ ! -f dbt/profiles.yml ]; then cp dbt/profiles.yml.example dbt/profiles.yml; fi && \
+		$(DBT) build --project-dir dbt --profiles-dir dbt --target local_duckdb \
+			--vars '{"tupan_data_mode": "$(DATA_MODE)"}'
+
+export-gold: ## Exporta marts Gold do DuckDB para tupan-gold no MinIO e registra lineage
+	@$(TRANSFORM) gold-export --mode $(DATA_MODE)
+
+phase3-e2e: ## Executa pipeline completo Fase 3 (Silver -> dbt build -> Gold Parquet -> resumo)
+	@$(MAKE) transform-silver DATA_MODE=$(DATA_MODE)
+	@$(MAKE) dbt-build-local DATA_MODE=$(DATA_MODE)
+	@$(MAKE) export-gold DATA_MODE=$(DATA_MODE)
+	@$(TRANSFORM) query-summary --mode $(DATA_MODE)
+
 test-unit: ## Executa testes unitários (sem dependência Docker)
 	@$(PYTEST) -m unit -v
+
+test-quality: ## Executa testes de qualidade de dados
+	@$(PYTEST) -m data_quality -v
 
 test-integration: ## Executa testes de integração (requer perfil core ativo)
 	@$(PYTEST) -m integration -v

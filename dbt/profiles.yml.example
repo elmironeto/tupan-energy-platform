@@ -1,7 +1,7 @@
 # =============================================================================
 # TUPAN — Configuração Multi-Target dbt (Fase 3 + Adapter Databricks Free)
-# Copie para ~/.dbt/profiles.yml ou informe DBT_PROFILES_DIR=./dbt
-# Nunca insira tokens reais neste arquivo; use exclusivamente env_var().
+# Copie para dbt/profiles.yml (ignorado no Git) ou ~/.dbt/profiles.yml.
+# Carregue .env antes de rodar dbt: set -a && source .env && set +a
 # =============================================================================
 
 tupan:
@@ -10,17 +10,20 @@ tupan:
     local_duckdb:
       type: duckdb
       path: "{{ env_var('TUPAN_DUCKDB_PATH', 'data/tupan_analytics.duckdb') }}"
+      schema: main
       threads: 2
       extensions:
         - httpfs
         - parquet
       settings:
         memory_limit: "2GB"
+        temp_directory: "{{ env_var('TUPAN_DUCKDB_TEMP_DIR', 'data/.duckdb_tmp') }}"
+        TimeZone: "UTC"
         s3_endpoint: "{{ env_var('MINIO_ENDPOINT_URL', 'http://127.0.0.1:9000') | replace('http://', '') | replace('https://', '') }}"
         s3_access_key_id: "{{ env_var('MINIO_APP_ACCESS_KEY') }}"
         s3_secret_access_key: "{{ env_var('MINIO_APP_SECRET_KEY') }}"
         s3_region: "{{ env_var('MINIO_REGION', 'us-east-1') }}"
-        s3_use_ssl: "{{ env_var('MINIO_USE_SSL', 'false') }}"
+        s3_use_ssl: false
         s3_url_style: "path"
 
     databricks_free:
