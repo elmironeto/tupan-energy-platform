@@ -5,13 +5,15 @@ PYTHON ?= .venv/bin/python
 PYTEST ?= .venv/bin/pytest
 RUFF ?= .venv/bin/ruff
 MYPY ?= .venv/bin/mypy
+INGEST ?= .venv/bin/tupan-ingest
 
 .PHONY: help bootstrap validate-compose up-core down logs health backup restore \
-        install-dev install-databricks test test-unit test-integration lint typecheck
+        install-dev install-databricks test test-unit test-integration lint typecheck \
+        ingest-synthetic-smoke
 
 help: ## Exibe os comandos disponíveis
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | \
-		awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-20s\033[0m %s\n", $$1, $$2}'
+		awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-24s\033[0m %s\n", $$1, $$2}'
 
 bootstrap: ## Valida pré-requisitos, ajusta permissões e prepara diretórios/.env
 	@./scripts/bootstrap.sh
@@ -45,6 +47,12 @@ backup: ## Executa backup consistente do PostgreSQL e buckets MinIO
 
 restore: ## Restaura backup (uso: make restore BACKUP_DIR=backups/YYYYMMDD_HHMMSS)
 	@./scripts/restore.sh "$(BACKUP_DIR)"
+
+ingest-synthetic-smoke: ## Executa smoke test dos 3 conectores em modo sintético no MinIO/PG
+	@$(INGEST) --source ons --dataset geracao_usina --partition 2026-11 --synthetic --force
+	@$(INGEST) --source ons --dataset fator_capacidade --partition 2026-11 --synthetic --force
+	@$(INGEST) --source aneel --partition 2026-12-01 --synthetic --force
+	@$(INGEST) --source inmet --partition 2026 --synthetic --force
 
 test-unit: ## Executa testes unitários (sem dependência Docker)
 	@$(PYTEST) -m unit -v
