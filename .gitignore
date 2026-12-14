@@ -48,3 +48,4 @@ dbt/profiles.yml
 .DS_Store
 Thumbs.db
 dbt/.user.yml
+.venv-databricks/
