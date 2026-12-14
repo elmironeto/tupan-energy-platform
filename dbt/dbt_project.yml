@@ -1,0 +1,33 @@
+name: "tupan"
+version: "0.3.0"
+config-version: 2
+
+profile: "tupan"
+
+model-paths: ["models"]
+macro-paths: ["macros"]
+test-paths: ["tests"]
+target-path: "target"
+clean-targets:
+  - "target"
+  - "dbt_packages"
+
+vars:
+  # Alterna de forma estrita entre partições 'real' e 'synthetic' na Silver
+  tupan_data_mode: "real"
+  # Distância máxima padrão (km) para associação usina <-> estação meteorológica
+  max_station_distance_km: 50.0
+  # Mínimo de horas pareadas para cálculo de correlação estatística (use >= 72 em estudos)
+  min_correlation_hours: 2
+
+models:
+  tupan:
+    staging:
+      +schema: staging
+      +materialized: view
+    intermediate:
+      +schema: intermediate
+      +materialized: table
+    marts:
+      +schema: marts
+      +materialized: table

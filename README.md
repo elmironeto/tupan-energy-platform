@@ -7,17 +7,18 @@ Plataforma de Engenharia de Dados **local-first** e **cloud-agnostic** voltada �
 | Fase | Escopo | Status |
 |---|---|---|
 | **Fase 1** | Repositório, Docker Compose (`core`: PostgreSQL + MinIO), schemas de metadados, `tupan.common`, scripts, backup e adaptador opcional Databricks (`ADR-002`) | **Implementado** |
-| **Fase 2** | Conectores independentes ONS, ANEEL/SIGA e INMET (com investigação real de acesso) | Planejado |
-| **Fase 3** | Camadas Bronze, Silver, Gold em Parquet/Delta, DuckDB e `dbt` multi-target (`local_duckdb` + `databricks_free`) | Planejado |
+| **Fase 2** | Conectores independentes ONS, ANEEL/SIGA e INMET com investigação real, checkpoints, retry exponencial e linhagem | **Implementado** |
+| **Fase 3** | Camadas Bronze, Silver e Gold em Parquet, motor de qualidade, consultas DuckDB e projeto `dbt` multi-target (`local_duckdb` + `databricks_free`) | **Implementado** |
 | **Fase 4** | Orquestração Apache Airflow (`LocalExecutor`) | Planejado |
 | **Fase 5** | Apache Kafka KRaft (broker único), produtor de replay histórico e consumidor | Planejado |
 | **Fase 6** | FastAPI REST, Prometheus e Grafana | Planejado |
 | **Fase 7** | Spark local sob demanda, testes avançados, otimização e documentação completa | Planejado |
 
-## Requisitos de Hardware e Orçamento (Fase 1)
+## Requisitos de Hardware e Orçamento
 
 * **Alvo de referência:** Intel Core i5 3ª geração, 16 GB RAM, Linux 64-bit, Docker Engine + Docker Compose v2.
-* **Consumo máximo configurado na Fase 1 (`core`):** PostgreSQL (`512 MB` RAM / `1.0` CPU) + MinIO (`512 MB` RAM / `1.0` CPU) = **1 GB RAM máximo**.
+* **Serviços ativos (`core`):** PostgreSQL (`512 MB` RAM / `1.0` CPU) + MinIO (`512 MB` RAM / `1.0` CPU) = **1 GB RAM máximo**.
+* **Compute analítico sob demanda:** DuckDB embarcado em Python (`memory_limit=2GB`, `threads=2`, *spill-to-disk* em `data/.duckdb_tmp`).
 
 ## Inicialização Rápida (Linux)
 
@@ -25,16 +26,20 @@ Plataforma de Engenharia de Dados **local-first** e **cloud-agnostic** voltada �
 ./scripts/bootstrap.sh
 # Edite .env substituindo TODOS os valores CHANGE_ME_*
 make install-dev
-# Opcional: para habilitar o adaptador Databricks Free Edition
-# make install-databricks
 make validate-compose
 make up-core
 make test
 ```
 
-## Ativação do Adaptador Databricks Free Edition (Opcional)
+## Execução dos Pipelines (Fases 2 e 3)
 
-1. Execute `sql/databricks/00_setup_unity_catalog.sql` no SQL Editor do seu workspace Databricks Free Edition.
-2. Instale o extra opcional: `make install-databricks`.
-3. Configure no `.env`: `DATABRICKS_ENABLED=true`, `DATABRICKS_HOST`, `DATABRICKS_TOKEN` e `DATABRICKS_HTTP_PATH`.
-4. Consulte `docs/architecture/adr/ADR-002-databricks-free-edition-adapter.md` para detalhes de cotas e limites.
+```bash
+# 1. Smoke test completo em modo sintético isolado
+make ingest-synthetic-smoke
+make phase3-e2e DATA_MODE=synthetic
+
+# 2. Execução sobre dados reais já ingeridos no MinIO (tupan-bronze)
+make phase3-e2e DATA_MODE=real
+```
+
+Consulte o modelo dimensional completo em `docs/data_dictionary/analytical_model.md` e as decisões arquiteturais em `docs/architecture/adr/`.

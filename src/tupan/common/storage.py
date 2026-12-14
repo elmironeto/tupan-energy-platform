@@ -146,6 +146,17 @@ class ObjectStorageClient:
             checksum_sha256=checksum,
         )
 
+    def download_file(self, *, bucket: str, key: str, dest_path: Path) -> Path:
+        """Baixa objeto S3/MinIO por streaming diretamente para arquivo local."""
+        dest_path.parent.mkdir(parents=True, exist_ok=True)
+        self._client.download_file(
+            Bucket=bucket,
+            Key=key,
+            Filename=str(dest_path),
+        )
+        logger.info("Objeto baixado de s3://%s/%s para %s", bucket, key, dest_path)
+        return dest_path
+
     def get_bytes(self, *, bucket: str, key: str) -> bytes:
         """Lê o conteúdo completo de um objeto em bytes."""
         response: dict[str, Any] = self._client.get_object(Bucket=bucket, Key=key)
