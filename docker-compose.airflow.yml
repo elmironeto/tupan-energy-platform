@@ -1,0 +1,109 @@
+x-airflow-common: &airflow-common
+  build:
+    context: .
+    dockerfile: infra/airflow/Dockerfile
+  image: tupan-airflow:2.10.4
+  env_file:
+    - .env
+  environment: &airflow-common-env
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+    AIRFLOW__CORE__DEFAULT_TIMEZONE: UTC
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${AIRFLOW_DB_NAME:-airflow}
+    AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW_SECRET_KEY:-tupan-local-airflow-secret-key}
+    AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
+    POSTGRES_HOST: postgres
+    POSTGRES_PORT: "5432"
+    MINIO_ENDPOINT_URL: http://minio:9000
+    AIRFLOW_HOME: ${AIRFLOW_HOME:-/app/airflow}
+    TUPAN_CONFIG_DIR: ${AIRFLOW_HOME}/configs
+  volumes:
+    - ./airflow/dags:${AIRFLOW_HOME:-/app/airflow}/dags
+    - ./airflow/logs:${AIRFLOW_HOME:-/app/airflow}/logs
+    - ./airflow/plugins:${AIRFLOW_HOME:-/app/airflow}/plugins
+    - ./airflow:/app/airflow
+    - ./src:/app/src
+    - ./dbt:/app/dbt
+    - ./configs:/app/configs
+    - ./data:/app/data
+  networks:
+    - tupan_net
+  depends_on:
+    postgres:
+      condition: service_healthy
+    minio:
+      condition: service_healthy
+
+services:
+  airflow-init:
+    <<: *airflow-common
+    container_name: tupan-airflow-init
+    profiles: ["orchestration"]
+    entrypoint: /bin/bash
+    command:
+      - -ec
+      - |
+        python - <<'PY'
+        import os
+        import psycopg
+
+        user = os.environ["POSTGRES_USER"]
+        password = os.environ["POSTGRES_PASSWORD"]
+        target_db = os.environ.get("AIRFLOW_DB_NAME", "airflow")
+
+        with psycopg.connect(
+            host="postgres",
+            port=5432,
+            user=user,
+            password=password,
+            dbname="postgres",
+            autocommit=True,
+        ) as conn:
+            cur = conn.execute("SELECT 1 FROM pg_database WHERE datname = %s", (target_db,))
+            if cur.fetchone() is None:
+                conn.execute(f'CREATE DATABASE "{target_db}"')
+                print(f"[OK] Banco '{target_db}' criado no PostgreSQL.")
+            else:
+                print(f"[OK] Banco '{target_db}' já existe.")
+        PY
+        airflow db migrate
+        airflow users create \
+          --username "${AIRFLOW_ADMIN_USER:-admin}" \
+          --firstname "Tupan" \
+          --lastname "Operator" \
+          --role "Admin" \
+          --email "${AIRFLOW_ADMIN_EMAIL:-admin@tupan.local}" \
+          --password "${AIRFLOW_ADMIN_PASSWORD:-admin}" || true
+
+  airflow-webserver:
+    <<: *airflow-common
+    container_name: tupan-airflow-webserver
+    profiles: ["orchestration"]
+    command: webserver
+    ports:
+      - "${AIRFLOW_WEBSERVER_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+
+  airflow-scheduler:
+    <<: *airflow-common
+    container_name: tupan-airflow-scheduler
+    profiles: ["orchestration"]
+    command: scheduler
+    healthcheck:
+      test: ["CMD-SHELL", "airflow jobs check --job-type SchedulerJob --hostname \"$${HOSTNAME}\""]
+      interval: 20s
+      timeout: 10s
+      retries: 10
+      start_period: 20s
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
