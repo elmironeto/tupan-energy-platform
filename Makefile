@@ -10,6 +10,7 @@ TRANSFORM ?= .venv/bin/tupan-transform
 DBT ?= .venv/bin/dbt\nDBT_DBX ?= .venv-databricks/bin/dbt
 DBT_DBX ?= .venv-databricks/bin/dbt
 DATA_MODE ?= real
+COMPOSE_AIRFLOW ?= docker compose -f docker-compose.yml -f docker-compose.airflow.yml
 
 .PHONY: help bootstrap validate-compose up-core down logs health backup restore \
         install-dev install-databricks test test-unit test-quality test-integration \
@@ -105,3 +106,18 @@ lint: ## Executa análise estática com Ruff
 
 typecheck: ## Executa verificação estática de tipos com Mypy
 	@$(MYPY) src
+
+# --- Fase 4: Orquestração Apache Airflow ---
+airflow-up: ## Constrói imagem e sobe Airflow (LocalExecutor) no profile orchestration
+	$(COMPOSE_AIRFLOW) --profile core --profile orchestration up -d --build
+
+airflow-down: ## Encerra os containers do Apache Airflow
+	$(COMPOSE_AIRFLOW) --profile core --profile orchestration down
+
+airflow-validate-dags: ## Verifica erros de importação das DAGs dentro do scheduler
+	docker exec tupan-airflow-scheduler airflow dags list-import-errors
+	docker exec tupan-airflow-scheduler airflow dags list
+
+airflow-trigger-e2e: ## Despausa e dispara execução manual da DAG tupan_medallion_e2e
+	docker exec tupan-airflow-scheduler airflow dags unpause tupan_medallion_e2e
+	docker exec tupan-airflow-scheduler airflow dags trigger tupan_medallion_e2e --conf '{"data_mode": "$(DATA_MODE)", "enable_databricks_sync": false}'

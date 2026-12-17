@@ -5,30 +5,30 @@ models:
     description: "Séries horárias de geração por usina do ONS normalizadas em UTC."
     columns:
       - name: event_ts_utc
-        tests: [not_null]
+        data_tests: [not_null]
       - name: plant_natural_key
-        tests: [not_null]
+        data_tests: [not_null]
   - name: stg_ons_capacity_factor
     description: "Fator de capacidade eólico/solar do ONS normalizado em UTC."
     columns:
       - name: event_ts_utc
-        tests: [not_null]
+        data_tests: [not_null]
   - name: stg_aneel_power_plants
     description: "Cadastro de empreendimentos ANEEL/SIGA em MW com coordenadas validadas."
     columns:
       - name: plant_natural_key
-        tests: [not_null]
+        data_tests: [not_null]
   - name: stg_inmet_stations
     description: "Cadastro deduplicado de estações meteorológicas automáticas do INMET."
     columns:
       - name: wmo_code
-        tests: [not_null]
+        data_tests: [not_null]
   - name: stg_inmet_observations
     description: "Observações meteorológicas horárias em UTC das estações do INMET."
     columns:
       - name: wmo_code
-        tests: [not_null]
+        data_tests: [not_null]
       - name: observation_ts_utc
-        tests: [not_null]
+        data_tests: [not_null]
   - name: stg_ana_hydrological
     description: "Contrato tipado (0 linhas) reservado para futura ingestão hidrológica ANA."

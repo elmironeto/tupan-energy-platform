@@ -5,13 +5,13 @@ models:
     description: "Mapeamento espacial Haversine usina <-> estação INMET com critérios de representatividade."
     columns:
       - name: plant_natural_key
-        tests: [not_null]
+        data_tests: [not_null]
       - name: wmo_code
-        tests: [not_null]
+        data_tests: [not_null]
       - name: distance_km
-        tests: [not_null]
+        data_tests: [not_null]
       - name: representativeness_tier
-        tests:
+        data_tests:
           - not_null
           - accepted_values:
               values: ["high", "medium", "low", "unrepresentative"]
@@ -19,6 +19,6 @@ models:
     description: "Alinhamento horário UTC explícito entre geração ONS e observações INMET representativas."
     columns:
       - name: temporal_alignment_strategy
-        tests: [not_null]
+        data_tests: [not_null]
       - name: distance_km
-        tests: [not_null]
+        data_tests: [not_null]

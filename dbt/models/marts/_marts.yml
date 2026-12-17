@@ -5,39 +5,39 @@ models:
     description: "Dimensão temporal horária UTC enriquecida com referência local America/Sao_Paulo."
     columns:
       - name: time_sk
-        tests: [not_null, unique]
+        data_tests: [not_null, unique]
       - name: hour_ts_utc
-        tests: [not_null, unique]
+        data_tests: [not_null, unique]
 
   - name: dim_geography
     description: "Dimensão geográfica canônica das 27 UFs brasileiras + EX + NA."
     columns:
       - name: geography_sk
-        tests: [not_null, unique]
+        data_tests: [not_null, unique]
       - name: state_uf
-        tests: [not_null, unique]
+        data_tests: [not_null, unique]
 
   - name: dim_energy_source
     description: "Taxonomia padronizada de fontes energéticas e classificação de renovabilidade."
     columns:
       - name: energy_source_sk
-        tests: [not_null, unique]
+        data_tests: [not_null, unique]
       - name: energy_source_code
-        tests: [not_null, unique]
+        data_tests: [not_null, unique]
 
   - name: dim_power_plant
     description: "Dimensão conformada de usinas integrando ANEEL/SIGA (MW, coordenadas) e ONS."
     columns:
       - name: power_plant_sk
-        tests: [not_null, unique]
+        data_tests: [not_null, unique]
       - name: geography_sk
-        tests:
+        data_tests:
           - not_null
           - relationships:
               to: ref('dim_geography')
               field: geography_sk
       - name: energy_source_sk
-        tests:
+        data_tests:
           - not_null
           - relationships:
               to: ref('dim_energy_source')
@@ -47,9 +47,9 @@ models:
     description: "Dimensão de estações meteorológicas automáticas INMET."
     columns:
       - name: weather_station_sk
-        tests: [not_null, unique]
+        data_tests: [not_null, unique]
       - name: geography_sk
-        tests:
+        data_tests:
           - not_null
           - relationships:
               to: ref('dim_geography')
@@ -59,15 +59,15 @@ models:
     description: "Fato horário UTC de geração elétrica por usina (MW)."
     columns:
       - name: energy_generation_sk
-        tests: [not_null, unique]
+        data_tests: [not_null, unique]
       - name: time_sk
-        tests:
+        data_tests:
           - not_null
           - relationships:
               to: ref('dim_time')
               field: time_sk
       - name: power_plant_sk
-        tests:
+        data_tests:
           - not_null
           - relationships:
               to: ref('dim_power_plant')
@@ -77,15 +77,15 @@ models:
     description: "Fato horário UTC de observações meteorológicas por estação INMET."
     columns:
       - name: weather_observation_sk
-        tests: [not_null, unique]
+        data_tests: [not_null, unique]
       - name: time_sk
-        tests:
+        data_tests:
           - not_null
           - relationships:
               to: ref('dim_time')
               field: time_sk
       - name: weather_station_sk
-        tests:
+        data_tests:
           - not_null
           - relationships:
               to: ref('dim_weather_station')
@@ -98,15 +98,15 @@ models:
     description: "Indicadores diários UTC de geração, capacidade instalada e fator de capacidade."
     columns:
       - name: energy_indicator_sk
-        tests: [not_null, unique]
+        data_tests: [not_null, unique]
       - name: geography_sk
-        tests:
+        data_tests:
           - not_null
           - relationships:
               to: ref('dim_geography')
               field: geography_sk
       - name: energy_source_sk
-        tests:
+        data_tests:
           - not_null
           - relationships:
               to: ref('dim_energy_source')
@@ -116,11 +116,11 @@ models:
     description: "Correlações estatísticas mensais geração x meteorologia (sem afirmação causal)."
     columns:
       - name: correlation_sk
-        tests: [not_null, unique]
+        data_tests: [not_null, unique]
       - name: distance_km
-        tests: [not_null]
+        data_tests: [not_null]
       - name: is_causal_inference
-        tests:
+        data_tests:
           - not_null
           - accepted_values:
               values: [false]
